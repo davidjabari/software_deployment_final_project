@@ -1,0 +1,90 @@
+name: CI/CD
+
+# Run on every push and pull request to main, and allow a manual run from the Actions tab
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  STUDENT_ID: "20232022205"
+
+jobs:
+  # Stage 1 + 2: build (install dependencies, check the code imports) and test
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Build - install dependencies
+        run: |
+          pip install -r requirements-dev.txt
+          python -c "import app.main; print('app imports OK')"
+
+      - name: Test - run pytest
+        run: pytest -v --junitxml=test-results.xml
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: test-results.xml
+
+  # Stage 3: package - build the Docker image, smoke-test it, push it to GHCR
+  package:
+    needs: build-and-test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write          # needed to push to GitHub Container Registry
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v4
+
+      - name: Build the Docker image
+        run: docker build -t todo-api:ci .
+
+      - name: Smoke test - start the container and call /health
+        run: |
+          docker run -d --name todo-ci -p 8000:8000 todo-api:ci
+          for i in $(seq 1 15); do
+            if curl -fs http://localhost:8000/health; then echo; echo "health OK"; exit 0; fi
+            sleep 2
+          done
+          echo "container did not become healthy"; docker logs todo-ci; exit 1
+
+      - name: Log in to GitHub Container Registry
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}   # built-in token, nothing stored in the repo
+
+      - name: Create image tags
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=raw,value=latest
+            type=sha,prefix=
+
+      - name: Push the image
+        if: github.event_name != 'pull_request'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}

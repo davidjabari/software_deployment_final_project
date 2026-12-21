@@ -1,0 +1,25 @@
+groups:
+  - name: todo-api-alerts
+    rules:
+      # fires when more than 10% of requests in the last minute were 5xx errors
+      - alert: HighErrorRate
+        expr: |
+          sum(rate(http_requests_total{job="todo-api", status=~"5.."}[1m]))
+            /
+          sum(rate(http_requests_total{job="todo-api"}[1m])) > 0.10
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: "To-do API error rate is above 10%"
+          description: "{{ $value | humanizePercentage }} of requests failed in the last minute."
+
+      # fires when Prometheus cannot reach the API at all
+      - alert: TodoApiDown
+        expr: up{job="todo-api"} == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "To-do API is down"
+          description: "Prometheus could not scrape todo-api for 30 seconds."

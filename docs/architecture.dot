@@ -1,0 +1,31 @@
+digraph G {
+  rankdir=LR; bgcolor="white"; pad=0.3; nodesep=0.45; ranksep=0.7;
+  node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=12, penwidth=1.2, margin="0.18,0.10"];
+  edge [fontname="Helvetica", fontsize=10, color="#555555"];
+
+  dev [label="Developer\n(git push)", fillcolor="#eeeeee"];
+  subgraph cluster_ci { label="GitHub"; fontname="Helvetica-Bold"; style="rounded"; color="#999999";
+    repo [label="GitHub repo", fillcolor="#e8eef9"];
+    gha  [label="GitHub Actions\nbuild → test → package", fillcolor="#dbe7fb"];
+    ghcr [label="GHCR\n(container image)", fillcolor="#e8eef9"];
+  }
+  subgraph cluster_local { label="docker compose (laptop)"; fontname="Helvetica-Bold"; style="rounded"; color="#999999";
+    app  [label="todo-api (FastAPI)\n/todos  /health  /metrics", fillcolor="#fde9c8"];
+    prom [label="Prometheus\n+ alert rules", fillcolor="#fbd9d3"];
+    alloy[label="Grafana Alloy", fillcolor="#dff1df"];
+    loki [label="Loki", fillcolor="#dff1df"];
+    graf [label="Grafana\ndashboard", fillcolor="#f3e2f7"];
+  }
+  user [label="User / traffic\nscript", fillcolor="#eeeeee"];
+
+  dev -> repo [label="code"];
+  repo -> gha [label="trigger"];
+  gha -> ghcr [label="push image"];
+  ghcr -> app [label="docker pull\n(optional)", style=dashed];
+  user -> app [label="HTTP requests"];
+  prom -> app [label="scrape /metrics\nevery 5s", color="#c0392b", fontcolor="#c0392b"];
+  app -> alloy [label="JSON logs\n(stdout via Docker)", color="#27ae60", fontcolor="#27ae60"];
+  alloy -> loki [label="push", color="#27ae60", fontcolor="#27ae60"];
+  graf -> prom [label="PromQL", color="#8e44ad", fontcolor="#8e44ad"];
+  graf -> loki [label="LogQL", color="#8e44ad", fontcolor="#8e44ad"];
+}
